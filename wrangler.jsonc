@@ -1,0 +1,8 @@
+// Nexarion: die eine Tür für Claude in Davids Apps. Stufe 0 (Probe): ein MCP-Server mit einem Werkzeug „ping“.
+// Geheimnisse stehen nur im Cloudflare-Dashboard, nie hier: NEXARION_KEY
+{
+  "name": "nexarion",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true }
+}

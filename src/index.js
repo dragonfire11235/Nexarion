@@ -1,0 +1,80 @@
+// Nexarion Stufe 0: ein MCP-Server (Streamable HTTP, ohne Zustand) mit einem Werkzeug „nexarion_ping“.
+// Anmeldung in dieser Probe: ein geheimer Schlüssel im Kopf „Authorization“ (Claude: „API-Schlüssel“).
+// Ohne gesetzten NEXARION_KEY lässt der Server niemanden herein. Später ersetzt OAuth den Schlüssel.
+const VERSION = '0.0.1';
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
+const ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
+
+const TOOLS = [{
+  name: 'nexarion_ping',
+  description: 'Prüft, ob Claude durch die Tür zu Nexarion kommt. Gibt eine Begrüßung, die Version und die Zeit in Wien zurück. Liest keine Daten aus Apps.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}];
+
+const rpcResult = (id, result) => ({ jsonrpc: '2.0', id, result });
+const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
+const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+
+async function sha(text) {
+  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
+}
+
+// Vergleich ohne Zeitunterschied: beide Seiten erst hashen, dann Byte für Byte vergleichen.
+export async function keyMatches(header, key) {
+  if (!key || key.length < 24 || !header) return false;
+  const given = header.replace(/^Bearer\s+/i, '').trim();
+  const [a, b] = await Promise.all([sha(given), sha(key)]);
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+export function viennaNow(now = new Date()) {
+  return new Intl.DateTimeFormat('de-AT', { timeZone: 'Europe/Vienna', dateStyle: 'full', timeStyle: 'short' }).format(now);
+}
+
+function handleMessage(msg, now) {
+  const { id, method, params } = msg ?? {};
+  if (typeof method !== 'string') return id === undefined ? null : rpcError(id, -32600, 'Ungültige Anfrage');
+  if (id === undefined) return null; // Benachrichtigung, keine Antwort
+  switch (method) {
+    case 'initialize': {
+      const wanted = params?.protocolVersion;
+      return rpcResult(id, {
+        protocolVersion: PROTOCOLS.includes(wanted) ? wanted : PROTOCOLS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'nexarion', version: VERSION },
+        instructions: 'Nexarion ist die Tür zu Davids Apps. In dieser Probe gibt es nur nexarion_ping.',
+      });
+    }
+    case 'ping': return rpcResult(id, {});
+    case 'tools/list': return rpcResult(id, { tools: TOOLS });
+    case 'tools/call': {
+      if (params?.name !== 'nexarion_ping') return rpcError(id, -32602, 'Unbekanntes Werkzeug');
+      const text = `Nexarion ${VERSION} ist da. Jetzt ist es ${viennaNow(now)} in Wien.`;
+      return rpcResult(id, { content: [{ type: 'text', text }], isError: false });
+    }
+    default: return rpcError(id, -32601, 'Unbekannte Methode');
+  }
+}
+
+export async function handle(request, env, now = new Date()) {
+  const url = new URL(request.url);
+  if (url.pathname === '/health') return new Response('ok', { headers: { 'cache-control': 'no-store' } });
+  if (url.pathname !== '/mcp') return new Response('Nicht gefunden', { status: 404 });
+  const origin = request.headers.get('origin');
+  if (origin && !ORIGINS.has(origin)) return new Response('Nicht erlaubt', { status: 403 });
+  if (!(await keyMatches(request.headers.get('authorization'), env.NEXARION_KEY))) {
+    return new Response('Anmeldung erforderlich', { status: 401, headers: { 'www-authenticate': 'Bearer' } });
+  }
+  if (request.method !== 'POST') return new Response('Nur POST', { status: 405, headers: { allow: 'POST' } });
+  let body;
+  try { body = await request.json(); } catch { return reply(rpcError(null, -32700, 'Kein gültiges JSON'), 400); }
+  const batch = Array.isArray(body);
+  const answers = (batch ? body : [body]).map((m) => handleMessage(m, now)).filter(Boolean);
+  if (!answers.length) return new Response(null, { status: 202 });
+  return reply(batch ? answers : answers[0]);
+}
+
+export default { fetch: (request, env) => handle(request, env) };
