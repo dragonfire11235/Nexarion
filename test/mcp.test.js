@@ -28,7 +28,7 @@ test('initialize, Werkzeugliste und ping', async () => {
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.name, 'nexarion');
   const list = await (await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping']);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app']);
   assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
   const call = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nexarion_ping', arguments: {} } })).json();
   assert.match(call.result.content[0].text, /Nexarion 0\.0\.1 ist da\. Jetzt ist es .*17:00/);
@@ -48,4 +48,16 @@ test('fremder Origin, GET und Gesundheitsabfrage', async () => {
   const health = await handle(new Request('https://nexarion.example/health'), env);
   assert.equal(await health.text(), 'ok');
   assert.match(viennaNow(new Date('2026-12-27T16:00:00Z')), /17:00/);
+});
+
+test('nexarion_probe_app: ohne Binding Fehlertext, mit Binding Antwort, bei Ablehnung Fehlertext', async () => {
+  const key = 'k'.repeat(32);
+  const call = (env) => handle(new Request('https://x/mcp', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'nexarion_probe_app' } }) }), env).then((r) => r.json());
+  const ohne = await call({ NEXARION_KEY: key });
+  assert.equal(ohne.result.isError, true);
+  const mit = await call({ NEXARION_KEY: key, PROBE: { hallo: async (a) => ({ ok: true, anrufer: a }) } });
+  assert.equal(mit.result.isError, false);
+  assert.match(mit.result.content[0].text, /nexarion/);
+  const nein = await call({ NEXARION_KEY: key, PROBE: { hallo: async () => { throw new Error('Anrufer nicht erlaubt'); } } });
+  assert.equal(nein.result.isError, true);
 });

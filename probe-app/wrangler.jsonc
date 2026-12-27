@@ -1,0 +1,8 @@
+// Test-App für Stufe 0: Gegenstück einer echten App. Keine öffentliche Adresse, nur über Service-Binding erreichbar.
+{
+  "name": "nexarion-probe",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false
+}

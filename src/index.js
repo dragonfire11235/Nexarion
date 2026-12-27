@@ -10,6 +10,11 @@ const TOOLS = [{
   description: 'Prüft, ob Claude durch die Tür zu Nexarion kommt. Gibt eine Begrüßung, die Version und die Zeit in Wien zurück. Liest keine Daten aus Apps.',
   inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}, {
+  name: 'nexarion_probe_app',
+  description: 'Probe für Stufe 0: ruft die Test-App „nexarion-probe“ über eine private Verbindung (Service-Binding) auf und meldet, wer anfragt. Enthält keine echten Daten.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 }];
 
 const rpcResult = (id, result) => ({ jsonrpc: '2.0', id, result });
@@ -34,7 +39,7 @@ export function viennaNow(now = new Date()) {
   return new Intl.DateTimeFormat('de-AT', { timeZone: 'Europe/Vienna', dateStyle: 'full', timeStyle: 'short' }).format(now);
 }
 
-function handleMessage(msg, now) {
+async function handleMessage(msg, now, env = {}) {
   const { id, method, params } = msg ?? {};
   if (typeof method !== 'string') return id === undefined ? null : rpcError(id, -32600, 'Ungültige Anfrage');
   if (id === undefined) return null; // Benachrichtigung, keine Antwort
@@ -51,6 +56,15 @@ function handleMessage(msg, now) {
     case 'ping': return rpcResult(id, {});
     case 'tools/list': return rpcResult(id, { tools: TOOLS });
     case 'tools/call': {
+      if (params?.name === 'nexarion_probe_app') {
+        if (!env.PROBE) return rpcResult(id, { content: [{ type: 'text', text: 'Die Test-App ist noch nicht verbunden (Binding PROBE fehlt).' }], isError: true });
+        try {
+          const antwort = await env.PROBE.hallo('nexarion');
+          return rpcResult(id, { content: [{ type: 'text', text: `Test-App antwortet: ${JSON.stringify(antwort)}` }], isError: false });
+        } catch (e) {
+          return rpcResult(id, { content: [{ type: 'text', text: `Test-App hat abgelehnt oder ist nicht erreichbar: ${String(e?.message ?? e).slice(0, 200)}` }], isError: true });
+        }
+      }
       if (params?.name !== 'nexarion_ping') return rpcError(id, -32602, 'Unbekanntes Werkzeug');
       const text = `Nexarion ${VERSION} ist da. Jetzt ist es ${viennaNow(now)} in Wien.`;
       return rpcResult(id, { content: [{ type: 'text', text }], isError: false });
@@ -72,7 +86,7 @@ export async function handle(request, env, now = new Date()) {
   let body;
   try { body = await request.json(); } catch { return reply(rpcError(null, -32700, 'Kein gültiges JSON'), 400); }
   const batch = Array.isArray(body);
-  const answers = (batch ? body : [body]).map((m) => handleMessage(m, now)).filter(Boolean);
+  const answers = (await Promise.all((batch ? body : [body]).map((m) => handleMessage(m, now, env)))).filter(Boolean);
   if (!answers.length) return new Response(null, { status: 202 });
   return reply(batch ? answers : answers[0]);
 }
