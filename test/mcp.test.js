@@ -31,7 +31,7 @@ test('initialize, Werkzeugliste und ping', async () => {
   assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app']);
   assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
   const call = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nexarion_ping', arguments: {} } })).json();
-  assert.match(call.result.content[0].text, /Nexarion 0\.0\.1 ist da\. Jetzt ist es .*17:00/);
+  assert.match(call.result.content[0].text, /Nexarion 0\.0\.2 ist da\. Jetzt ist es .*17:00/);
 });
 
 test('Benachrichtigung bekommt 202, Unbekanntes einen Fehler', async () => {

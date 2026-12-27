@@ -1,7 +1,7 @@
 // Nexarion Stufe 0: ein MCP-Server (Streamable HTTP, ohne Zustand) mit einem Werkzeug „nexarion_ping“.
 // Anmeldung in dieser Probe: ein geheimer Schlüssel im Kopf „Authorization“ (Claude: „API-Schlüssel“).
 // Ohne gesetzten NEXARION_KEY lässt der Server niemanden herein. Später ersetzt OAuth den Schlüssel.
-const VERSION = '0.0.1';
+const VERSION = '0.0.2';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
 
