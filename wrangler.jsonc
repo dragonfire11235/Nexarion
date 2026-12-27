@@ -2,9 +2,11 @@
 // Geheimnisse stehen nur im Cloudflare-Dashboard, nie hier: NEXARION_KEY
 {
   "name": "nexarion",
-  "main": "src/index.js",
+  "main": "src/worker.js",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Vorschlagsbox" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Vorschlagsbox"] }],
   "services": [
     { "binding": "PROBE", "service": "nexarion-probe", "entrypoint": "Steckdose" },
     { "binding": "CHRONOS", "service": "chronos", "entrypoint": "Steckdose" },

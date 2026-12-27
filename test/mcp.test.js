@@ -33,10 +33,10 @@ test('initialize, Werkzeugliste und ping', async () => {
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.name, 'nexarion');
   const list = await (await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app', 'chronos_termine', 'mercato_lager', 'finanzplaner_lesen', 'filo_kasten']);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app', 'chronos_termine', 'mercato_lager', 'finanzplaner_lesen', 'filo_kasten', 'vorschlag_anlegen', 'vorschlaege_lesen']);
   assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
   const call = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nexarion_ping', arguments: {} } })).json();
-  assert.match(call.result.content[0].text, /Nexarion 0\.2\.0 ist da\. Jetzt ist es .*17:00/);
+  assert.match(call.result.content[0].text, /Nexarion 0\.3\.0 ist da\. Jetzt ist es .*17:00/);
 });
 
 test('Benachrichtigung bekommt 202, Unbekanntes einen Fehler', async () => {
@@ -115,4 +115,73 @@ test('finanzplaner_lesen und filo_kasten: Aufrufe mit Anrufer nexarion, Fehler o
   assert.equal(f.result.isError, false); assert.deepEqual(g, ['nexarion', 'kredite']);
   const k = await call('filo_kasten', {}, { FILO: { kasten: async (a) => [{ anrufer: a }] } });
   assert.match(k.result.content[0].text, /nexarion/);
+});
+
+// ---- Vorschlagsbox ----
+import { Box, pruefeNeu, sicht } from '../src/vorschlaege-logik.js';
+const speicher = () => { const m = new Map(); return { alle: () => [...m.values()], holen: (i) => m.get(i), setzen: (v) => m.set(v.id, v), loeschen: (i) => m.delete(i) }; };
+const neu = (k = 'a') => ({ schluessel: k, app: 'mercato', titel: '6 Artikel sind leer', punkte: ['Mehl', 'Tee'], ja_text: 'Auf die Liste' });
+
+test('Vorschlag: anlegen, gleicher Schlüssel legt nichts doppelt an', () => {
+  let t = 1000; const b = new Box(speicher(), () => t, (() => { let n = 0; return () => `id${++n}`; })());
+  const a = b.anlegen(neu());
+  assert.equal(a.neu, true);
+  assert.equal(b.anlegen(neu()).neu, false);
+  assert.equal(b.lesen().length, 1);
+  assert.equal(a.vorschlag.ausgefuehrt, false);
+});
+
+test('Vorschlag: erste Antwort gilt, die zweite ändert nichts', () => {
+  const b = new Box(speicher());
+  const { vorschlag } = b.anlegen(neu());
+  assert.equal(b.antworten(vorschlag.id, 'nein', 'chronos').geaendert, true);
+  const zweite = b.antworten(vorschlag.id, 'ja', 'nexus-os');
+  assert.equal(zweite.geaendert, false);
+  assert.equal(zweite.vorschlag.status, 'nein');
+  assert.equal(b.lesen('offen').length, 0);
+  assert.equal(b.anlegen(neu()).neu, false, 'beantworteter Vorschlag kommt nicht zurück');
+  assert.equal(b.antworten(vorschlag.id, 'ja', 'chronos').vorschlag.ausgefuehrt, false);
+});
+
+test('Vorschlag: Eingaben werden geprüft', () => {
+  assert.throws(() => pruefeNeu({ ...neu(), app: 'mail' }), /app muss/);
+  assert.throws(() => pruefeNeu({ ...neu(), titel: '' }), /titel fehlt/);
+  assert.throws(() => pruefeNeu({ ...neu(), titel: 'x'.repeat(121) }), /zu lang/);
+  assert.equal(pruefeNeu({ ...neu(), punkte: Array(20).fill('x') }).punkte.length, 8);
+  const b = new Box(speicher());
+  const { vorschlag } = b.anlegen(neu());
+  assert.throws(() => b.antworten(vorschlag.id, 'vielleicht', 'chronos'), /ja oder nein/);
+  assert.throws(() => b.antworten(vorschlag.id, 'ja', 'fremd'), /Absender/);
+  assert.throws(() => b.antworten('gibtsnicht', 'ja', 'chronos'), /nicht gefunden/);
+});
+
+test('Vorschlag: Box ist bei 50 offenen voll, alte beantwortete werden nach 30 Tagen entfernt', () => {
+  let t = 0; const b = new Box(speicher(), () => t);
+  const erster = b.anlegen(neu('k0')).vorschlag;
+  b.antworten(erster.id, 'nein', 'chronos');
+  t = 31 * 864e5;
+  for (let i = 1; i < 50; i++) b.anlegen(neu(`k${i}`));
+  assert.equal(b.lesen('alle').length, 49, 'der alte beantwortete ist weg');
+  b.anlegen(neu('k50'));
+  assert.throws(() => b.anlegen(neu('k51')), /voll/);
+  assert.deepEqual(Object.keys(sicht(b.lesen()[0])).includes('schluessel'), false);
+});
+
+test('Werkzeuge: vorschlag_anlegen und vorschlaege_lesen über MCP (mit Stellvertreter für das Durable Object)', async () => {
+  const b = new Box(speicher());
+  let gemeldet = 0;
+  const e = {
+    BOX: { idFromName: () => 'x', get: () => ({ anlegen: (x) => { const r = b.anlegen(x); return { vorschlag: sicht(r.vorschlag), neu: r.neu }; }, lesen: (s) => b.lesen(s).map(sicht) }) },
+    CHRONOS: { melden: async () => { gemeldet++; } },
+  };
+  const rufe = (name, args) => handleEcht(new Request('https://nexarion.example/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }), e, new Date(), async () => true).then((r) => r.json());
+  const a1 = await rufe('vorschlag_anlegen', neu());
+  assert.equal(a1.result.isError, false);
+  assert.equal(JSON.parse(a1.result.content[0].text).handy_nachricht, true);
+  await rufe('vorschlag_anlegen', neu());
+  assert.equal(gemeldet, 1, 'nur der neue Vorschlag löst eine Handy-Nachricht aus');
+  const l = await rufe('vorschlaege_lesen', {});
+  assert.equal(JSON.parse(l.result.content[0].text).length, 1);
+  const f = await rufe('vorschlag_anlegen', { ...neu('z'), app: 'mail' });
+  assert.equal(f.result.isError, true);
 });
