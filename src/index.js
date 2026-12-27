@@ -1,7 +1,7 @@
 // Nexarion Stufe 0: ein MCP-Server (Streamable HTTP, ohne Zustand) mit einem Werkzeug „nexarion_ping“.
-// Anmeldung in dieser Probe: ein geheimer Schlüssel im Kopf „Authorization“ (Claude: „API-Schlüssel“).
-// Ohne gesetzten NEXARION_KEY lässt der Server niemanden herein. Später ersetzt OAuth den Schlüssel.
-const VERSION = '0.0.2';
+// Anmeldung: Cloudflare Access (Managed OAuth) setzt den Kopf Cf-Access-Jwt-Assertion, Nexarion prüft ihn selbst.
+// Ohne TEAM_DOMAIN und POLICY_AUD lässt der Server niemanden herein. Den früheren Schlüssel gibt es nicht mehr.
+const VERSION = '0.0.3';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
 
@@ -20,20 +20,6 @@ const TOOLS = [{
 const rpcResult = (id, result) => ({ jsonrpc: '2.0', id, result });
 const rpcError = (id, code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
 const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-
-async function sha(text) {
-  return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-}
-
-// Vergleich ohne Zeitunterschied: beide Seiten erst hashen, dann Byte für Byte vergleichen.
-export async function keyMatches(header, key) {
-  if (!key || key.length < 24 || !header) return false;
-  const given = header.replace(/^Bearer\s+/i, '').trim();
-  const [a, b] = await Promise.all([sha(given), sha(key)]);
-  let diff = 0;
-  for (let i = 0; i < a.length; i += 1) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
 
 // Zweites Schloss: Cloudflare Access (Managed OAuth) setzt den Kopf Cf-Access-Jwt-Assertion.
 // Geprüft werden Signatur, Aussteller (TEAM_DOMAIN), Ablauf, Audience (POLICY_AUD) und, wenn gesetzt, die E-Mail (ERLAUBT_EMAIL).
@@ -98,15 +84,14 @@ async function handleMessage(msg, now, env = {}) {
   }
 }
 
-export async function handle(request, env, now = new Date()) {
+export async function handle(request, env, now = new Date(), erlaubt = (r) => accessOk(r.headers.get('cf-access-jwt-assertion'), env)) {
   const url = new URL(request.url);
   if (url.pathname === '/health') return new Response('ok', { headers: { 'cache-control': 'no-store' } });
   if (url.pathname !== '/mcp') return new Response('Nicht gefunden', { status: 404 });
   const origin = request.headers.get('origin');
   if (origin && !ORIGINS.has(origin)) return new Response('Nicht erlaubt', { status: 403 });
-  const mitAccess = await accessOk(request.headers.get('cf-access-jwt-assertion'), env);
-  if (!mitAccess && !(await keyMatches(request.headers.get('authorization'), env.NEXARION_KEY))) {
-    return new Response('Anmeldung erforderlich', { status: 401, headers: { 'www-authenticate': 'Bearer' } });
+  if (!(await erlaubt(request))) {
+    return new Response('Anmeldung erforderlich', { status: 401 });
   }
   if (request.method !== 'POST') return new Response('Nur POST', { status: 405, headers: { allow: 'POST' } });
   let body;

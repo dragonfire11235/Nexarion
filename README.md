@@ -4,7 +4,7 @@ Die eine Tür für Claude in Davids Apps. Stufe 0: eine kleine Probe mit einem e
 
 - `/health` antwortet mit „ok“.
 - `/mcp` ist der MCP-Eingang für Claude (nur mit Schlüssel).
-- Der Schlüssel `NEXARION_KEY` steht nur im Cloudflare-Dashboard (Secret), nie in diesem Repo.
+- Anmeldung: Cloudflare Access (Managed OAuth). Nexarion prüft das Access-Token selbst (TEAM_DOMAIN, POLICY_AUD, ERLAUBT_EMAIL als Secrets im Dashboard).
 
 Tests: `npm test` (braucht nur Node 20+).
 
@@ -15,4 +15,4 @@ Tests: `npm test` (braucht nur Node 20+).
    (Vorher nicht eintragen: Ein Binding auf einen noch nicht vorhandenen Worker lässt den Build von Nexarion scheitern.)
 3. Test in Claude: „Ruf nexarion_probe_app auf.“
 
-Stand 27.12.: Probe Teil 2 geschafft (Nexarion erreicht nexarion-probe per Service-Binding). Production branch ist main.
+Stand 27.12.: Anmeldung nur noch über Cloudflare Access (Managed OAuth), der frühere Schlüssel ist abgeschafft.

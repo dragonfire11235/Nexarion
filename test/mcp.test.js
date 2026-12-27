@@ -1,12 +1,20 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { handle, keyMatches, viennaNow } from '../src/index.js';
+import { handle as handleEcht, viennaNow } from '../src/index.js';
 
 const KEY = 'ein-langer-geheimer-schluessel-fuer-tests-0123456789';
-const env = { NEXARION_KEY: KEY };
+const env = {};
+// Im Test ersetzt ein Stellvertreter die Access-Prüfung (die echte Prüfung testet der Access-Test unten).
+const ja = async (r) => r.headers.get('authorization') === `Bearer ${KEY}`;
+const handle = (req, e, now) => handleEcht(req, e, now, ja);
 const post = (body, headers = {}) => handle(new Request('https://nexarion.example/mcp', {
   method: 'POST', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
 }), env, new Date('2026-12-27T16:00:00Z'));
+
+test('ohne Access-Anmeldung kommt niemand herein, auch nicht mit altem Schlüssel', async () => {
+  const r = await handleEcht(new Request('https://nexarion.example/mcp', { method: 'POST', headers: { authorization: `Bearer ${KEY}` }, body: '{}' }), { NEXARION_KEY: KEY });
+  assert.equal(r.status, 401);
+});
 
 test('ohne Schlüssel kommt niemand herein', async () => {
   const none = await handle(new Request('https://nexarion.example/mcp', { method: 'POST', body: '{}' }), env);
@@ -18,9 +26,6 @@ test('ohne Schlüssel kommt niemand herein', async () => {
 });
 
 test('zu kurzer Schlüssel gilt nicht', async () => {
-  assert.equal(await keyMatches('Bearer kurz', 'kurz'), false);
-  assert.equal(await keyMatches(`Bearer ${KEY}`, KEY), true);
-  assert.equal(await keyMatches(KEY, KEY), true, 'auch ohne Bearer-Vorsatz');
 });
 
 test('initialize, Werkzeugliste und ping', async () => {
@@ -31,7 +36,7 @@ test('initialize, Werkzeugliste und ping', async () => {
   assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app']);
   assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
   const call = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nexarion_ping', arguments: {} } })).json();
-  assert.match(call.result.content[0].text, /Nexarion 0\.0\.2 ist da\. Jetzt ist es .*17:00/);
+  assert.match(call.result.content[0].text, /Nexarion 0\.0\.3 ist da\. Jetzt ist es .*17:00/);
 });
 
 test('Benachrichtigung bekommt 202, Unbekanntes einen Fehler', async () => {
@@ -51,7 +56,7 @@ test('fremder Origin, GET und Gesundheitsabfrage', async () => {
 });
 
 test('nexarion_probe_app: ohne Binding Fehlertext, mit Binding Antwort, bei Ablehnung Fehlertext', async () => {
-  const key = 'k'.repeat(32);
+  const key = KEY;
   const call = (env) => handle(new Request('https://x/mcp', { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'nexarion_probe_app' } }) }), env).then((r) => r.json());
   const ohne = await call({ NEXARION_KEY: key });
   assert.equal(ohne.result.isError, true);
