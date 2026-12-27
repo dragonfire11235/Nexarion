@@ -33,10 +33,10 @@ test('initialize, Werkzeugliste und ping', async () => {
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.name, 'nexarion');
   const list = await (await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app', 'chronos_termine', 'mercato_lager']);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app', 'chronos_termine', 'mercato_lager', 'finanzplaner_lesen', 'filo_kasten']);
   assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
   const call = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nexarion_ping', arguments: {} } })).json();
-  assert.match(call.result.content[0].text, /Nexarion 0\.1\.0 ist da\. Jetzt ist es .*17:00/);
+  assert.match(call.result.content[0].text, /Nexarion 0\.2\.0 ist da\. Jetzt ist es .*17:00/);
 });
 
 test('Benachrichtigung bekommt 202, Unbekanntes einen Fehler', async () => {
@@ -104,4 +104,15 @@ test('chronos_termine und mercato_lager: ohne Binding Fehlertext, mit Binding An
   assert.match(m.result.content[0].text, /"anrufer":"nexarion"/);
   const nein = await call('mercato_lager', {}, { MERCATO: { lager: async () => { throw new Error('Anrufer nicht erlaubt'); } } });
   assert.equal(nein.result.isError, true);
+});
+
+test('finanzplaner_lesen und filo_kasten: Aufrufe mit Anrufer nexarion, Fehler ohne Binding', async () => {
+  const call = (name, args, e) => handle(new Request('https://x/mcp', { method: 'POST', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }), e).then((r) => r.json());
+  assert.equal((await call('finanzplaner_lesen', { sammlung: 'monate' }, {})).result.isError, true);
+  assert.equal((await call('filo_kasten', {}, {})).result.isError, true);
+  let g;
+  const f = await call('finanzplaner_lesen', { sammlung: 'kredite' }, { FINANZPLANER: { lesen: async (a, s) => { g = [a, s]; return {}; } } });
+  assert.equal(f.result.isError, false); assert.deepEqual(g, ['nexarion', 'kredite']);
+  const k = await call('filo_kasten', {}, { FILO: { kasten: async (a) => [{ anrufer: a }] } });
+  assert.match(k.result.content[0].text, /nexarion/);
 });

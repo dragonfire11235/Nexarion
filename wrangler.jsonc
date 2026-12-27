@@ -8,7 +8,9 @@
   "services": [
     { "binding": "PROBE", "service": "nexarion-probe", "entrypoint": "Steckdose" },
     { "binding": "CHRONOS", "service": "chronos", "entrypoint": "Steckdose" },
-    { "binding": "MERCATO", "service": "mercato", "entrypoint": "Steckdose" }
+    { "binding": "MERCATO", "service": "mercato", "entrypoint": "Steckdose" },
+    { "binding": "FINANZPLANER", "service": "finanzplaner", "entrypoint": "Steckdose" },
+    { "binding": "FILO", "service": "filo", "entrypoint": "Steckdose" }
   ],
   // Leerer Block: Builds von Nebenzweigen (wrangler preview) melden sonst „previews fehlt“.
   "previews": {}
