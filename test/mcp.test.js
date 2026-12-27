@@ -36,7 +36,7 @@ test('initialize, Werkzeugliste und ping', async () => {
   assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app', 'chronos_termine', 'mercato_lager', 'finanzplaner_lesen', 'filo_kasten', 'vorschlag_anlegen', 'vorschlaege_lesen']);
   assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
   const call = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nexarion_ping', arguments: {} } })).json();
-  assert.match(call.result.content[0].text, /Nexarion 0\.3\.0 ist da\. Jetzt ist es .*17:00/);
+  assert.match(call.result.content[0].text, /Nexarion 0\.3\.1 ist da\. Jetzt ist es .*17:00/);
 });
 
 test('Benachrichtigung bekommt 202, Unbekanntes einen Fehler', async () => {
@@ -184,4 +184,19 @@ test('Werkzeuge: vorschlag_anlegen und vorschlaege_lesen über MCP (mit Stellver
   assert.equal(JSON.parse(l.result.content[0].text).length, 1);
   const f = await rufe('vorschlag_anlegen', { ...neu('z'), app: 'mail' });
   assert.equal(f.result.isError, true);
+});
+
+test('Vorschlagsbox-API: Dienst-Schlüssel kommt nur dort hinein, nicht an Claudes Tür', async () => {
+  const b = new Box(speicher()); const { vorschlag } = b.anlegen(neu());
+  const e = { BOX: { idFromName: () => 'x', get: () => ({ lesen: (s) => b.lesen(s).map(sicht), antworten: (i, a, v) => { const r = b.antworten(i, a, v); return { vorschlag: sicht(r.vorschlag), geaendert: r.geaendert }; } }) } };
+  const nein = async () => false, ja = async () => true;
+  const anfrage = (pfad, methode = 'GET', body) => new Request(`https://nexarion.example${pfad}`, { method: methode, body: body && JSON.stringify(body) });
+  assert.equal((await handleEcht(anfrage('/api/vorschlaege'), e, new Date(), nein, nein)).status, 401);
+  const l = await handleEcht(anfrage('/api/vorschlaege'), e, new Date(), nein, ja);
+  assert.equal((await l.json()).liste.length, 1);
+  const a = await (await handleEcht(anfrage('/api/vorschlaege/antwort', 'POST', { id: vorschlag.id, antwort: 'ja' }), e, new Date(), nein, ja)).json();
+  assert.equal(a.vorschlag.von, 'nexus-os');
+  assert.equal(a.vorschlag.ausgefuehrt, false);
+  const mcp = await handleEcht(new Request('https://nexarion.example/mcp', { method: 'POST', body: '{}' }), e, new Date(), nein, ja);
+  assert.equal(mcp.status, 401, 'der Dienst-Schlüssel gilt nicht für /mcp');
 });

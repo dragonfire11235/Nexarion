@@ -1,7 +1,7 @@
 // Nexarion Stufe 0: ein MCP-Server (Streamable HTTP, ohne Zustand) mit einem Werkzeug „nexarion_ping“.
 // Anmeldung: Cloudflare Access (Managed OAuth) setzt den Kopf Cf-Access-Jwt-Assertion, Nexarion prüft ihn selbst.
 // Ohne TEAM_DOMAIN und POLICY_AUD lässt der Server niemanden herein. Den früheren Schlüssel gibt es nicht mehr.
-const VERSION = '0.3.0';
+const VERSION = '0.3.1';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
 
@@ -63,25 +63,37 @@ const reply = (body, status = 200) => new Response(JSON.stringify(body), { statu
 // Geprüft werden Signatur, Aussteller (TEAM_DOMAIN), Ablauf, Audience (POLICY_AUD) und, wenn gesetzt, die E-Mail (ERLAUBT_EMAIL).
 const b64u = (t) => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(t.length / 4) * 4, '=')), (c) => c.charCodeAt(0));
 let jwks = { at: 0, keys: [] };
-export async function accessOk(token, env, now = Date.now(), getJson = async (u) => (await fetch(u)).json()) {
-  if (!token || !env.TEAM_DOMAIN || !env.POLICY_AUD) return false;
+// Gibt die geprüften Angaben (payload) zurück oder null. Wer hinein darf, entscheiden accessOk (David per E-Mail) und dienstOk (Nexus OS per Dienst-Schlüssel).
+export async function jwtPruefen(token, env, now = Date.now(), getJson = async (u) => (await fetch(u)).json()) {
+  if (!token || !env.TEAM_DOMAIN || !env.POLICY_AUD) return null;
   try {
     const [h, p, sig] = token.split('.');
     const dec = new TextDecoder();
     const head = JSON.parse(dec.decode(b64u(h)));
     const pay = JSON.parse(dec.decode(b64u(p)));
-    if (head.alg !== 'RS256') return false;
-    if (pay.iss !== `https://${env.TEAM_DOMAIN}` || !(pay.exp * 1000 > now)) return false;
-    if (!(Array.isArray(pay.aud) ? pay.aud : [pay.aud]).includes(env.POLICY_AUD)) return false;
-    if (env.ERLAUBT_EMAIL && String(pay.email ?? '').toLowerCase() !== env.ERLAUBT_EMAIL.toLowerCase()) return false;
+    if (head.alg !== 'RS256') return null;
+    if (pay.iss !== `https://${env.TEAM_DOMAIN}` || !(pay.exp * 1000 > now)) return null;
+    if (!(Array.isArray(pay.aud) ? pay.aud : [pay.aud]).includes(env.POLICY_AUD)) return null;
     if (now - jwks.at > 3600000 || !jwks.keys.some((k) => k.kid === head.kid)) {
       jwks = { at: now, keys: (await getJson(`https://${env.TEAM_DOMAIN}/cdn-cgi/access/certs`)).keys };
     }
     const jwk = jwks.keys.find((k) => k.kid === head.kid);
-    if (!jwk) return false;
+    if (!jwk) return null;
     const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u(sig), new TextEncoder().encode(`${h}.${p}`));
-  } catch { return false; }
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u(sig), new TextEncoder().encode(`${h}.${p}`));
+    return ok ? pay : null;
+  } catch { return null; }
+}
+export async function accessOk(token, env, now, getJson) {
+  const pay = await jwtPruefen(token, env, now, getJson);
+  if (!pay) return false;
+  if (env.ERLAUBT_EMAIL && String(pay.email ?? '').toLowerCase() !== env.ERLAUBT_EMAIL.toLowerCase()) return false;
+  return true;
+}
+// Nexus OS meldet sich mit einem Cloudflare-Dienst-Schlüssel (Service Token). Der kommt nur an die Vorschlagsbox (/api/...), nie an Claudes Tür (/mcp).
+export async function dienstOk(token, env, now, getJson) {
+  const pay = await jwtPruefen(token, env, now, getJson);
+  return !!pay && !!env.SERVICE_ID && pay.common_name === env.SERVICE_ID && !pay.email;
 }
 
 export function isoDatumWien(now = new Date()) {
@@ -158,9 +170,25 @@ async function handleMessage(msg, now, env = {}) {
   }
 }
 
-export async function handle(request, env, now = new Date(), erlaubt = (r) => accessOk(r.headers.get('cf-access-jwt-assertion'), env)) {
+// Vorschlagsbox für Nexus OS am PC (HTTP). Zugang: Davids Access-Anmeldung oder der Dienst-Schlüssel von Nexus OS.
+async function vorschlaegeApi(request, env, url, erlaubt, dienst) {
+  if (!(await dienst(request)) && !(await erlaubt(request))) return new Response('Anmeldung erforderlich', { status: 401 });
+  if (!env.BOX) return reply({ aktiv: false });
+  const box = env.BOX.get(env.BOX.idFromName('haupt'));
+  try {
+    if (url.pathname === '/api/vorschlaege' && request.method === 'GET') return reply({ aktiv: true, liste: await box.lesen('offen') });
+    if (url.pathname === '/api/vorschlaege/antwort' && request.method === 'POST') {
+      const b = await request.json();
+      return reply(await box.antworten(String(b.id || '').slice(0, 40), b.antwort, 'nexus-os'));
+    }
+    return new Response('Nicht erlaubt', { status: 405 });
+  } catch (e) { return reply({ fehler: String(e?.message ?? e).slice(0, 200) }, 400); }
+}
+
+export async function handle(request, env, now = new Date(), erlaubt = (r) => accessOk(r.headers.get('cf-access-jwt-assertion'), env), dienst = (r) => dienstOk(r.headers.get('cf-access-jwt-assertion'), env)) {
   const url = new URL(request.url);
   if (url.pathname === '/health') return new Response('ok', { headers: { 'cache-control': 'no-store' } });
+  if (url.pathname === '/api/vorschlaege' || url.pathname === '/api/vorschlaege/antwort') return vorschlaegeApi(request, env, url, erlaubt, dienst);
   if (url.pathname !== '/mcp') return new Response('Nicht gefunden', { status: 404 });
   const origin = request.headers.get('origin');
   if (origin && !ORIGINS.has(origin)) return new Response('Nicht erlaubt', { status: 403 });
