@@ -61,3 +61,28 @@ test('nexarion_probe_app: ohne Binding Fehlertext, mit Binding Antwort, bei Able
   const nein = await call({ NEXARION_KEY: key, PROBE: { hallo: async () => { throw new Error('Anrufer nicht erlaubt'); } } });
   assert.equal(nein.result.isError, true);
 });
+
+test('Access-Anmeldung: gültiges Token geht, falsche Audience, Aussteller, E-Mail, Ablauf und Fremdschlüssel nicht', async () => {
+  const { accessOk } = await import('../src/index.js');
+  const pair = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  const jwk = { ...(await crypto.subtle.exportKey('jwk', pair.publicKey)), kid: 'k1' };
+  const enc = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const env = { TEAM_DOMAIN: 'team.cloudflareaccess.com', POLICY_AUD: 'aud123', ERLAUBT_EMAIL: 'david@example.org' };
+  const now = 1_800_000_000_000;
+  const make = async (pay, priv = pair.privateKey) => {
+    const h = enc({ alg: 'RS256', kid: 'k1' }); const p = enc(pay);
+    const sig = Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', priv, new TextEncoder().encode(`${h}.${p}`))).toString('base64url');
+    return `${h}.${p}.${sig}`;
+  };
+  const gut = { iss: 'https://team.cloudflareaccess.com', aud: ['aud123'], email: 'David@example.org', exp: now / 1000 + 600 };
+  const getJson = async () => ({ keys: [jwk] });
+  assert.equal(await accessOk(await make(gut), env, now, getJson), true);
+  assert.equal(await accessOk(await make({ ...gut, aud: ['x'] }), env, now, getJson), false);
+  assert.equal(await accessOk(await make({ ...gut, iss: 'https://evil.example' }), env, now, getJson), false);
+  assert.equal(await accessOk(await make({ ...gut, email: 'heike@example.org' }), env, now, getJson), false);
+  assert.equal(await accessOk(await make({ ...gut, exp: now / 1000 - 1 }), env, now, getJson), false);
+  const fremd = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+  assert.equal(await accessOk(await make(gut, fremd.privateKey), env, now, getJson), false);
+  assert.equal(await accessOk(await make(gut), { TEAM_DOMAIN: env.TEAM_DOMAIN }, now, getJson), false);
+  assert.equal(await accessOk('', env, now, getJson), false);
+});

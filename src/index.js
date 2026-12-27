@@ -35,6 +35,31 @@ export async function keyMatches(header, key) {
   return diff === 0;
 }
 
+// Zweites Schloss: Cloudflare Access (Managed OAuth) setzt den Kopf Cf-Access-Jwt-Assertion.
+// Geprüft werden Signatur, Aussteller (TEAM_DOMAIN), Ablauf, Audience (POLICY_AUD) und, wenn gesetzt, die E-Mail (ERLAUBT_EMAIL).
+const b64u = (t) => Uint8Array.from(atob(t.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(t.length / 4) * 4, '=')), (c) => c.charCodeAt(0));
+let jwks = { at: 0, keys: [] };
+export async function accessOk(token, env, now = Date.now(), getJson = async (u) => (await fetch(u)).json()) {
+  if (!token || !env.TEAM_DOMAIN || !env.POLICY_AUD) return false;
+  try {
+    const [h, p, sig] = token.split('.');
+    const dec = new TextDecoder();
+    const head = JSON.parse(dec.decode(b64u(h)));
+    const pay = JSON.parse(dec.decode(b64u(p)));
+    if (head.alg !== 'RS256') return false;
+    if (pay.iss !== `https://${env.TEAM_DOMAIN}` || !(pay.exp * 1000 > now)) return false;
+    if (!(Array.isArray(pay.aud) ? pay.aud : [pay.aud]).includes(env.POLICY_AUD)) return false;
+    if (env.ERLAUBT_EMAIL && String(pay.email ?? '').toLowerCase() !== env.ERLAUBT_EMAIL.toLowerCase()) return false;
+    if (now - jwks.at > 3600000 || !jwks.keys.some((k) => k.kid === head.kid)) {
+      jwks = { at: now, keys: (await getJson(`https://${env.TEAM_DOMAIN}/cdn-cgi/access/certs`)).keys };
+    }
+    const jwk = jwks.keys.find((k) => k.kid === head.kid);
+    if (!jwk) return false;
+    const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    return await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u(sig), new TextEncoder().encode(`${h}.${p}`));
+  } catch { return false; }
+}
+
 export function viennaNow(now = new Date()) {
   return new Intl.DateTimeFormat('de-AT', { timeZone: 'Europe/Vienna', dateStyle: 'full', timeStyle: 'short' }).format(now);
 }
@@ -79,7 +104,8 @@ export async function handle(request, env, now = new Date()) {
   if (url.pathname !== '/mcp') return new Response('Nicht gefunden', { status: 404 });
   const origin = request.headers.get('origin');
   if (origin && !ORIGINS.has(origin)) return new Response('Nicht erlaubt', { status: 403 });
-  if (!(await keyMatches(request.headers.get('authorization'), env.NEXARION_KEY))) {
+  const mitAccess = await accessOk(request.headers.get('cf-access-jwt-assertion'), env);
+  if (!mitAccess && !(await keyMatches(request.headers.get('authorization'), env.NEXARION_KEY))) {
     return new Response('Anmeldung erforderlich', { status: 401, headers: { 'www-authenticate': 'Bearer' } });
   }
   if (request.method !== 'POST') return new Response('Nur POST', { status: 405, headers: { allow: 'POST' } });
