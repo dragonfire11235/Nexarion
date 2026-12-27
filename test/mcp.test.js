@@ -33,10 +33,10 @@ test('initialize, Werkzeugliste und ping', async () => {
   assert.equal(init.result.protocolVersion, '2025-06-18');
   assert.equal(init.result.serverInfo.name, 'nexarion');
   const list = await (await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json();
-  assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app']);
+  assert.deepEqual(list.result.tools.map((t) => t.name), ['nexarion_ping', 'nexarion_probe_app', 'chronos_termine', 'mercato_lager']);
   assert.equal(list.result.tools[0].annotations.readOnlyHint, true);
   const call = await (await post({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'nexarion_ping', arguments: {} } })).json();
-  assert.match(call.result.content[0].text, /Nexarion 0\.0\.3 ist da\. Jetzt ist es .*17:00/);
+  assert.match(call.result.content[0].text, /Nexarion 0\.1\.0 ist da\. Jetzt ist es .*17:00/);
 });
 
 test('Benachrichtigung bekommt 202, Unbekanntes einen Fehler', async () => {
@@ -90,4 +90,18 @@ test('Access-Anmeldung: gültiges Token geht, falsche Audience, Aussteller, E-Ma
   assert.equal(await accessOk(await make(gut, fremd.privateKey), env, now, getJson), false);
   assert.equal(await accessOk(await make(gut), { TEAM_DOMAIN: env.TEAM_DOMAIN }, now, getJson), false);
   assert.equal(await accessOk('', env, now, getJson), false);
+});
+
+test('chronos_termine und mercato_lager: ohne Binding Fehlertext, mit Binding Antwort, Standarddatum heute in Wien', async () => {
+  const call = (name, args, e) => handle(new Request('https://x/mcp', { method: 'POST', headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) }), e, new Date('2026-12-27T23:30:00Z')).then((r) => r.json());
+  assert.equal((await call('chronos_termine', {}, {})).result.isError, true);
+  assert.equal((await call('mercato_lager', {}, {})).result.isError, true);
+  let gesehen;
+  const c = await call('chronos_termine', { tage: 3 }, { CHRONOS: { termine: async (a, d, t) => { gesehen = [a, d, t]; return { termine: [] }; } } });
+  assert.equal(c.result.isError, false);
+  assert.deepEqual(gesehen, ['nexarion', '2026-12-28', 3], 'um 23:30 UTC ist es in Wien schon der 28.');
+  const m = await call('mercato_lager', {}, { MERCATO: { lager: async (a) => ({ lager: [], anrufer: a }) } });
+  assert.match(m.result.content[0].text, /"anrufer":"nexarion"/);
+  const nein = await call('mercato_lager', {}, { MERCATO: { lager: async () => { throw new Error('Anrufer nicht erlaubt'); } } });
+  assert.equal(nein.result.isError, true);
 });
