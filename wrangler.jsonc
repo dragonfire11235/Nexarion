@@ -4,5 +4,6 @@
   "name": "nexarion",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  "services": [{ "binding": "PROBE", "service": "nexarion-probe", "entrypoint": "Steckdose" }]
 }
