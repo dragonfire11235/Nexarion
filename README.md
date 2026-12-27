@@ -15,4 +15,4 @@ Tests: `npm test` (braucht nur Node 20+).
    (Vorher nicht eintragen: Ein Binding auf einen noch nicht vorhandenen Worker lässt den Build von Nexarion scheitern.)
 3. Test in Claude: „Ruf nexarion_probe_app auf.“
 
-Stand 27.12.: Test-App nexarion-probe ist angelegt, das Binding PROBE ist eingetragen.
+Stand 27.12.: Probe Teil 2 geschafft (Nexarion erreicht nexarion-probe per Service-Binding). Production branch ist main.
