@@ -1,6 +1,7 @@
 // Vorschlagsbox in Cloudflare: ein Durable Object (SQLite) hält die Vorschläge, eine Steckdose gibt sie an Chronos weiter.
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { Box, ANTWORTER, sicht } from './vorschlaege-logik.js';
+import { eintraegeFuerMercato, lagerFuerGusto, pruefeGusto } from './gusto-logik.js';
 
 export class Vorschlagsbox extends DurableObject {
   constructor(ctx, env) {
@@ -30,5 +31,15 @@ export class Steckdose extends WorkerEntrypoint {
   async antworten(anrufer, id, antwort) {
     if (!ANTWORTER.includes(anrufer) || anrufer === 'claude') throw new Error('Nicht erlaubt');
     return box(this.env).antworten(String(id), antwort, anrufer);
+  }
+  // Für Gusto: Lager und offene Liste aus Mercato, nur das Nötigste.
+  async lager(anrufer) {
+    pruefeGusto(anrufer);
+    return lagerFuerGusto(await this.env.MERCATO.lager('nexarion'));
+  }
+  // Für Gusto, erst nach Davids Tipp in der App: fehlende Zutaten auf Mercatos Einkaufsliste.
+  async einkaufAnlegen(anrufer, eintraege) {
+    pruefeGusto(anrufer);
+    return this.env.MERCATO.einkaufAnlegen('nexarion', eintraegeFuerMercato(eintraege));
   }
 }
