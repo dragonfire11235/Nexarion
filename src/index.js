@@ -1,6 +1,7 @@
 // Nexarion Stufe 0: ein MCP-Server (Streamable HTTP, ohne Zustand) mit einem Werkzeug „nexarion_ping“.
 // Anmeldung: Cloudflare Access (Managed OAuth) setzt den Kopf Cf-Access-Jwt-Assertion, Nexarion prüft ihn selbst.
 // Ohne TEAM_DOMAIN und POLICY_AUD lässt der Server niemanden herein. Den früheren Schlüssel gibt es nicht mehr.
+import { kachelnFuerPc } from './kacheln-logik.js';
 const VERSION = '0.3.1';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26'];
 const ORIGINS = new Set(['https://claude.ai', 'https://claude.com']);
@@ -170,6 +171,17 @@ async function handleMessage(msg, now, env = {}) {
   }
 }
 
+// Kacheln für den PC (Cake OS): nur lesend, jede Quelle einzeln null-sicher. Zugang wie bei der Vorschlagsbox.
+async function kachelnApi(request, env, erlaubt, dienst) {
+  if (!(await dienst(request)) && !(await erlaubt(request))) return new Response('Anmeldung erforderlich', { status: 401 });
+  if (request.method !== 'GET') return new Response('Nur GET', { status: 405, headers: { allow: 'GET' } });
+  return reply(await kachelnFuerPc({
+    gusto: () => env.GUSTO.heute('nexarion'),
+    mercato: () => env.MERCATO.lager('nexarion'),
+    outfit: () => env.FILO.outfit('nexarion', 'David'),
+  }));
+}
+
 // Vorschlagsbox für Nexus OS am PC (HTTP). Zugang: Davids Access-Anmeldung oder der Dienst-Schlüssel von Nexus OS.
 async function vorschlaegeApi(request, env, url, erlaubt, dienst) {
   if (!(await dienst(request)) && !(await erlaubt(request))) return new Response('Anmeldung erforderlich', { status: 401 });
@@ -188,6 +200,7 @@ async function vorschlaegeApi(request, env, url, erlaubt, dienst) {
 export async function handle(request, env, now = new Date(), erlaubt = (r) => accessOk(r.headers.get('cf-access-jwt-assertion'), env), dienst = (r) => dienstOk(r.headers.get('cf-access-jwt-assertion'), env)) {
   const url = new URL(request.url);
   if (url.pathname === '/health') return new Response('ok', { headers: { 'cache-control': 'no-store' } });
+  if (url.pathname === '/api/kacheln') return kachelnApi(request, env, erlaubt, dienst);
   if (url.pathname === '/api/vorschlaege' || url.pathname === '/api/vorschlaege/antwort') return vorschlaegeApi(request, env, url, erlaubt, dienst);
   if (url.pathname !== '/mcp') return new Response('Nicht gefunden', { status: 404 });
   const origin = request.headers.get('origin');

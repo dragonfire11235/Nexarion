@@ -36,3 +36,19 @@ export async function kachelnBauen(quellen) {
   ]);
   return { gusto: gustoAus(gusto), geld: geldAus(vertraege, sparziele), filo: filoAus(kasten, undefined, outfit) };
 }
+
+// Für den PC (Cake OS / Nexus OS): Gusto, Einkauf aus Mercato und Filo-Outfit. Nie Finanzen, nie Preise, nie Fotos.
+export function einkaufAus(mercato) {
+  if (!mercato || typeof mercato !== 'object') return null;
+  const kurz = (v) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  const liste = (mercato.einkaufsliste ?? []).map((e) => kurz(e.eintrag)).filter(Boolean);
+  const wenig = (mercato.lager ?? []).filter((l) => l?.wenig).map((l) => kurz(l.name)).filter(Boolean);
+  return { liste_anzahl: liste.length, liste: liste.slice(0, 8), wenig_anzahl: wenig.length, wenig: wenig.slice(0, 8) };
+}
+
+export async function kachelnFuerPc(quellen) {
+  const sicher = async (f) => { try { return await f(); } catch { return null; } };
+  const [gusto, mercato, outfit] = await Promise.all([sicher(() => quellen.gusto?.()), sicher(() => quellen.mercato?.()), sicher(() => quellen.outfit?.())]);
+  const text = typeof outfit?.outfit === 'string' && outfit.outfit.trim() ? outfit.outfit.trim().slice(0, 80) : null;
+  return { gusto: gustoAus(gusto), einkauf: einkaufAus(mercato), filo: text ? { outfit: text } : null };
+}

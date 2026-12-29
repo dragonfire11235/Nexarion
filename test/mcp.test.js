@@ -227,3 +227,15 @@ test('Kacheln: Filo-Outfit kommt als Kurztext, auch ohne Kasten', () => {
   assert.deepEqual(filoAus(null, undefined, { outfit: 'Hemd' }), { stuecke: null, outfit: 'Hemd' });
   assert.equal(filoAus(null, undefined, { outfit: null }), null);
 });
+
+test('Kacheln für den PC: Einkauf, Gusto, Outfit, jede Quelle einzeln null-sicher, Zugang nur mit Schlüssel', async () => {
+  const { kachelnFuerPc, einkaufAus } = await import('../src/kacheln-logik.js');
+  const e = einkaufAus({ einkaufsliste: [{ eintrag: 'Milch', geschaeft: 'x' }], lager: [{ name: 'Tee', wenig: true, ort: 'Keller' }, { name: 'Salz', wenig: false }] });
+  assert.deepEqual(e, { liste_anzahl: 1, liste: ['Milch'], wenig_anzahl: 1, wenig: ['Tee'] });
+  const k = await kachelnFuerPc({ gusto: async () => { throw new Error('x'); }, mercato: async () => ({ einkaufsliste: [], lager: [] }), outfit: async () => ({ outfit: 'Blazer' }) });
+  assert.deepEqual(k, { gusto: null, einkauf: { liste_anzahl: 0, liste: [], wenig_anzahl: 0, wenig: [] }, filo: { outfit: 'Blazer' } });
+  const nein = async () => false;
+  assert.equal((await handleEcht(new Request('https://nexarion.example/api/kacheln'), {}, new Date(), nein, nein)).status, 401);
+  const ok = await handleEcht(new Request('https://nexarion.example/api/kacheln'), { GUSTO: { heute: async () => ({ heute: 'Pasta' }) }, MERCATO: { lager: async () => { throw new Error('weg'); } }, FILO: { outfit: async () => ({ outfit: null }) } }, new Date(), nein, async () => true);
+  assert.deepEqual(await ok.json(), { gusto: { heute: 'Pasta', morgen: null }, einkauf: null, filo: null });
+});
