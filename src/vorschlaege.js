@@ -2,6 +2,7 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { Box, ANTWORTER, sicht } from './vorschlaege-logik.js';
 import { eintraegeFuerMercato, lagerFuerGusto, pruefeGusto } from './gusto-logik.js';
+import { kachelnBauen } from './kacheln-logik.js';
 
 export class Vorschlagsbox extends DurableObject {
   constructor(ctx, env) {
@@ -41,5 +42,16 @@ export class Steckdose extends WorkerEntrypoint {
   async einkaufAnlegen(anrufer, eintraege) {
     pruefeGusto(anrufer);
     return this.env.MERCATO.einkaufAnlegen('nexarion', eintraegeFuerMercato(eintraege));
+  }
+
+  // Für die Kacheln auf Chronos „Heute“: nur lesend, nur für Chronos, nur kleine Zahlen und Kurztexte.
+  async kacheln(anrufer) {
+    if (anrufer !== 'chronos') throw new Error('Nicht erlaubt');
+    const e = this.env;
+    return kachelnBauen({
+      vertraege: () => e.FINANZPLANER.lesen('nexarion', 'vertraege'),
+      sparziele: () => e.FINANZPLANER.lesen('nexarion', 'sparziele'),
+      kasten: () => e.FILO.kasten('nexarion'),
+    });
   }
 }

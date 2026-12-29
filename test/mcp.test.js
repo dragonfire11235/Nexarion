@@ -200,3 +200,16 @@ test('Vorschlagsbox-API: Dienst-Schlüssel kommt nur dort hinein, nicht an Claud
   const mcp = await handleEcht(new Request('https://nexarion.example/mcp', { method: 'POST', body: '{}' }), e, new Date(), nein, ja);
   assert.equal(mcp.status, 401, 'der Dienst-Schlüssel gilt nicht für /mcp');
 });
+
+// ---- Kacheln für Chronos ----
+import { geldAus, filoAus, kachelnBauen } from '../src/kacheln-logik.js';
+test('Kacheln: Geld und Filo als kleine Zahlen, fehlende Quellen werden null', async () => {
+  const g = geldAus({ a: { betrag: -48.4 }, b: { betrag: 20 }, c: { name: 'x' } }, { s1: { name: 'Urlaub', ziel: 1000, bisher: 100, order: 2 }, s2: { name: 'Notgroschen', ziel: 5000, bisher: 3100, order: 1 } });
+  assert.deepEqual(g, { vertraege_monat: 68, sparziel: { name: 'Notgroschen', prozent: 62 } });
+  assert.equal(geldAus({}, {}), null);
+  assert.equal(geldAus(null, { s: { name: 'Z', ziel: 0, bisher: 5 } }), null, 'Ziel 0 wird ignoriert');
+  assert.deepEqual(filoAus([{ besitzer: 'David' }, { besitzer: 'Heike' }, { besitzer: 'David' }]), { stuecke: 2 });
+  assert.equal(filoAus(null), null);
+  const k = await kachelnBauen({ vertraege: async () => { throw new Error('weg'); }, sparziele: async () => ({ s: { name: 'N', ziel: 10, bisher: 5 } }), kasten: async () => [] });
+  assert.deepEqual(k, { gusto: null, geld: { vertraege_monat: null, sparziel: { name: 'N', prozent: 50 } }, filo: { stuecke: 0 } });
+});
