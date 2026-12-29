@@ -208,10 +208,10 @@ test('Kacheln: Geld und Filo als kleine Zahlen, fehlende Quellen werden null', a
   assert.deepEqual(g, { vertraege_monat: 68, sparziel: { name: 'Notgroschen', prozent: 62 } });
   assert.equal(geldAus({}, {}), null);
   assert.equal(geldAus(null, { s: { name: 'Z', ziel: 0, bisher: 5 } }), null, 'Ziel 0 wird ignoriert');
-  assert.deepEqual(filoAus([{ besitzer: 'David' }, { besitzer: 'Heike' }, { besitzer: 'David' }]), { stuecke: 2 });
+  assert.deepEqual(filoAus([{ besitzer: 'David' }, { besitzer: 'Heike' }, { besitzer: 'David' }]), { stuecke: 2, outfit: null });
   assert.equal(filoAus(null), null);
   const k = await kachelnBauen({ vertraege: async () => { throw new Error('weg'); }, sparziele: async () => ({ s: { name: 'N', ziel: 10, bisher: 5 } }), kasten: async () => [] });
-  assert.deepEqual(k, { gusto: null, geld: { vertraege_monat: null, sparziel: { name: 'N', prozent: 50 } }, filo: { stuecke: 0 } });
+  assert.deepEqual(k, { gusto: null, geld: { vertraege_monat: null, sparziel: { name: 'N', prozent: 50 } }, filo: { stuecke: 0, outfit: null } });
 });
 
 test('Kacheln: Gusto nur als kurze Texte', async () => {
@@ -220,4 +220,10 @@ test('Kacheln: Gusto nur als kurze Texte', async () => {
   assert.equal(gustoAus({ heute: '', morgen: 5 }), null);
   const k = await kachelnBauen({ vertraege: async () => ({}), sparziele: async () => ({}), kasten: async () => [], gusto: async () => ({ heute: 'Suppe', morgen: 'Auswärts essen' }) });
   assert.deepEqual(k.gusto, { heute: 'Suppe', morgen: 'Auswärts essen' });
+});
+
+test('Kacheln: Filo-Outfit kommt als Kurztext, auch ohne Kasten', () => {
+  assert.deepEqual(filoAus([{ besitzer: 'David' }], undefined, { outfit: ' Blazer, Stiefel ' }), { stuecke: 1, outfit: 'Blazer, Stiefel' });
+  assert.deepEqual(filoAus(null, undefined, { outfit: 'Hemd' }), { stuecke: null, outfit: 'Hemd' });
+  assert.equal(filoAus(null, undefined, { outfit: null }), null);
 });

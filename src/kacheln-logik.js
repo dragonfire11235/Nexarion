@@ -14,9 +14,11 @@ export function geldAus(vertraege, sparziele) {
   return { vertraege_monat: summe, sparziel };
 }
 
-export function filoAus(kasten, besitzer = /david/i) {
+export function filoAus(kasten, besitzer = /david/i, outfit = null) {
   const meine = (kasten ?? []).filter((t) => besitzer.test(String(t?.besitzer ?? '')));
-  return Array.isArray(kasten) ? { stuecke: meine.length } : null;
+  const text = typeof outfit?.outfit === 'string' && outfit.outfit.trim() ? outfit.outfit.trim().slice(0, 80) : null;
+  if (!Array.isArray(kasten) && !text) return null;
+  return { stuecke: Array.isArray(kasten) ? meine.length : null, outfit: text };
 }
 
 // Gusto liefert heute und morgen als Kurztext (Abendessen). Mehr kommt nicht durch.
@@ -29,8 +31,8 @@ export function gustoAus(g) {
 
 export async function kachelnBauen(quellen) {
   const sicher = async (f) => { try { return await f(); } catch { return null; } };
-  const [vertraege, sparziele, kasten, gusto] = await Promise.all([
-    sicher(() => quellen.vertraege()), sicher(() => quellen.sparziele()), sicher(() => quellen.kasten()), sicher(() => quellen.gusto?.()),
+  const [vertraege, sparziele, kasten, gusto, outfit] = await Promise.all([
+    sicher(() => quellen.vertraege()), sicher(() => quellen.sparziele()), sicher(() => quellen.kasten()), sicher(() => quellen.gusto?.()), sicher(() => quellen.outfit?.()),
   ]);
-  return { gusto: gustoAus(gusto), geld: geldAus(vertraege, sparziele), filo: filoAus(kasten) };
+  return { gusto: gustoAus(gusto), geld: geldAus(vertraege, sparziele), filo: filoAus(kasten, undefined, outfit) };
 }
