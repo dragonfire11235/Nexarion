@@ -213,3 +213,11 @@ test('Kacheln: Geld und Filo als kleine Zahlen, fehlende Quellen werden null', a
   const k = await kachelnBauen({ vertraege: async () => { throw new Error('weg'); }, sparziele: async () => ({ s: { name: 'N', ziel: 10, bisher: 5 } }), kasten: async () => [] });
   assert.deepEqual(k, { gusto: null, geld: { vertraege_monat: null, sparziel: { name: 'N', prozent: 50 } }, filo: { stuecke: 0 } });
 });
+
+test('Kacheln: Gusto nur als kurze Texte', async () => {
+  const { gustoAus } = await import('../src/kacheln-logik.js');
+  assert.deepEqual(gustoAus({ heute: ' Pasta ', morgen: null, extra: 'x' }), { heute: 'Pasta', morgen: null });
+  assert.equal(gustoAus({ heute: '', morgen: 5 }), null);
+  const k = await kachelnBauen({ vertraege: async () => ({}), sparziele: async () => ({}), kasten: async () => [], gusto: async () => ({ heute: 'Suppe', morgen: 'Auswärts essen' }) });
+  assert.deepEqual(k.gusto, { heute: 'Suppe', morgen: 'Auswärts essen' });
+});

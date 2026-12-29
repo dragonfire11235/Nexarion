@@ -52,6 +52,7 @@ export class Steckdose extends WorkerEntrypoint {
       vertraege: () => e.FINANZPLANER.lesen('nexarion', 'vertraege'),
       sparziele: () => e.FINANZPLANER.lesen('nexarion', 'sparziele'),
       kasten: () => e.FILO.kasten('nexarion'),
+      gusto: () => e.GUSTO.heute('nexarion'),
     });
   }
 }

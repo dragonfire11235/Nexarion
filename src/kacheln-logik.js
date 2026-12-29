@@ -19,10 +19,18 @@ export function filoAus(kasten, besitzer = /david/i) {
   return Array.isArray(kasten) ? { stuecke: meine.length } : null;
 }
 
+// Gusto liefert heute und morgen als Kurztext (Abendessen). Mehr kommt nicht durch.
+export function gustoAus(g) {
+  if (!g || typeof g !== 'object') return null;
+  const t = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 60) : null);
+  const r = { heute: t(g.heute), morgen: t(g.morgen) };
+  return r.heute || r.morgen ? r : null;
+}
+
 export async function kachelnBauen(quellen) {
   const sicher = async (f) => { try { return await f(); } catch { return null; } };
-  const [vertraege, sparziele, kasten] = await Promise.all([
-    sicher(() => quellen.vertraege()), sicher(() => quellen.sparziele()), sicher(() => quellen.kasten()),
+  const [vertraege, sparziele, kasten, gusto] = await Promise.all([
+    sicher(() => quellen.vertraege()), sicher(() => quellen.sparziele()), sicher(() => quellen.kasten()), sicher(() => quellen.gusto?.()),
   ]);
-  return { gusto: null, geld: geldAus(vertraege, sparziele), filo: filoAus(kasten) };
+  return { gusto: gustoAus(gusto), geld: geldAus(vertraege, sparziele), filo: filoAus(kasten) };
 }
