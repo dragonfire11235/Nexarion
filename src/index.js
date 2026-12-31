@@ -178,7 +178,8 @@ async function kachelnApi(request, env, erlaubt, dienst) {
   return reply(await kachelnFuerPc({
     gusto: () => env.GUSTO.heute('nexarion'),
     mercato: () => env.MERCATO.lager('nexarion'),
-    outfit: () => env.FILO.outfit('nexarion', 'David'),
+    outfit: () => env.FILO.outfit('nexarion', env.OUTFIT_HEIKE === '0' ? 'David' : 'Heike'), // Heike hat zugestimmt (David, 31.12.). Ausschalten: Variable OUTFIT_HEIKE=0 im Cloudflare-Dashboard (nicht in wrangler.jsonc, sonst löscht der Deploy die anderen Variablen)
+    sparziele: () => env.FINANZPLANER?.lesen('nexarion', 'sparziele'),
   }));
 }
 

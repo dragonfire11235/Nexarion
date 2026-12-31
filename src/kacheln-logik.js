@@ -46,9 +46,19 @@ export function einkaufAus(mercato) {
   return { liste_anzahl: liste.length, liste: liste.slice(0, 8), wenig_anzahl: wenig.length, wenig: wenig.slice(0, 8) };
 }
 
+// Sparziele für den Sparziel-Baustein in Cake OS: nur Name, Stand, Ziel und Prozent, nie Konten oder Buchungen.
+export function sparzieleAus(sparziele) {
+  const liste = Object.values(sparziele ?? {})
+    .filter((z) => typeof z?.name === 'string' && z.name.trim() && zahl(z.ziel) > 0 && zahl(z.bisher) !== null)
+    .sort((a, b) => (zahl(a.order) ?? 1e9) - (zahl(b.order) ?? 1e9))
+    .slice(0, 8)
+    .map((z) => ({ name: z.name.trim().slice(0, 40), bisher: Math.round(z.bisher), ziel: Math.round(z.ziel), prozent: Math.max(0, Math.min(100, Math.round((z.bisher / z.ziel) * 100))) }));
+  return liste.length ? liste : null;
+}
+
 export async function kachelnFuerPc(quellen) {
   const sicher = async (f) => { try { return await f(); } catch { return null; } };
-  const [gusto, mercato, outfit] = await Promise.all([sicher(() => quellen.gusto?.()), sicher(() => quellen.mercato?.()), sicher(() => quellen.outfit?.())]);
+  const [gusto, mercato, outfit, sparziele] = await Promise.all([sicher(() => quellen.gusto?.()), sicher(() => quellen.mercato?.()), sicher(() => quellen.outfit?.()), sicher(() => quellen.sparziele?.())]);
   const text = typeof outfit?.outfit === 'string' && outfit.outfit.trim() ? outfit.outfit.trim().slice(0, 80) : null;
-  return { gusto: gustoAus(gusto), einkauf: einkaufAus(mercato), filo: text ? { outfit: text } : null };
+  return { gusto: gustoAus(gusto), einkauf: einkaufAus(mercato), filo: text ? { outfit: text } : null, sparziele: sparzieleAus(sparziele) };
 }

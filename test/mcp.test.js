@@ -233,9 +233,24 @@ test('Kacheln für den PC: Einkauf, Gusto, Outfit, jede Quelle einzeln null-sich
   const e = einkaufAus({ einkaufsliste: [{ eintrag: 'Milch', geschaeft: 'x' }], lager: [{ name: 'Tee', wenig: true, ort: 'Keller' }, { name: 'Salz', wenig: false }] });
   assert.deepEqual(e, { liste_anzahl: 1, liste: ['Milch'], wenig_anzahl: 1, wenig: ['Tee'] });
   const k = await kachelnFuerPc({ gusto: async () => { throw new Error('x'); }, mercato: async () => ({ einkaufsliste: [], lager: [] }), outfit: async () => ({ outfit: 'Blazer' }) });
-  assert.deepEqual(k, { gusto: null, einkauf: { liste_anzahl: 0, liste: [], wenig_anzahl: 0, wenig: [] }, filo: { outfit: 'Blazer' } });
+  assert.deepEqual(k, { gusto: null, einkauf: { liste_anzahl: 0, liste: [], wenig_anzahl: 0, wenig: [] }, filo: { outfit: 'Blazer' }, sparziele: null });
   const nein = async () => false;
   assert.equal((await handleEcht(new Request('https://nexarion.example/api/kacheln'), {}, new Date(), nein, nein)).status, 401);
   const ok = await handleEcht(new Request('https://nexarion.example/api/kacheln'), { GUSTO: { heute: async () => ({ heute: 'Pasta' }) }, MERCATO: { lager: async () => { throw new Error('weg'); } }, FILO: { outfit: async () => ({ outfit: null }) } }, new Date(), nein, async () => true);
-  assert.deepEqual(await ok.json(), { gusto: { heute: 'Pasta', morgen: null }, einkauf: null, filo: null });
+  assert.deepEqual(await ok.json(), { gusto: { heute: 'Pasta', morgen: null }, einkauf: null, filo: null, sparziele: null });
+});
+
+test('Sparziele für den PC: nur Name, Stand, Ziel, Prozent; Outfit-Besitzer: Heike, per Schalter aus', async () => {
+  const { sparzieleAus } = await import('../src/kacheln-logik.js');
+  const s = sparzieleAus({ a: { name: 'Urlaub', bisher: 250, ziel: 1000, order: 2, konto: 'AT12 geheim' }, b: { name: 'Notgroschen', bisher: 1500.4, ziel: 1000, order: 1 }, c: { name: 'kaputt', ziel: 0, bisher: 1 } });
+  assert.deepEqual(s, [{ name: 'Notgroschen', bisher: 1500, ziel: 1000, prozent: 100 }, { name: 'Urlaub', bisher: 250, ziel: 1000, prozent: 25 }]);
+  assert.equal(sparzieleAus({}), null);
+  assert.equal(sparzieleAus(null), null);
+  const nein = async () => false, ja = async () => true;
+  const besitzer = [];
+  const env = (extra) => ({ GUSTO: { heute: async () => null }, MERCATO: { lager: async () => null }, FILO: { outfit: async (_a, b) => { besitzer.push(b); return { outfit: null }; } }, FINANZPLANER: { lesen: async (_a, was) => (was === 'sparziele' ? { a: { name: 'X', bisher: 5, ziel: 10 } } : null) }, ...extra });
+  const r = await handleEcht(new Request('https://nexarion.example/api/kacheln'), env({}), new Date(), nein, ja);
+  assert.deepEqual((await r.json()).sparziele, [{ name: 'X', bisher: 5, ziel: 10, prozent: 50 }]);
+  await handleEcht(new Request('https://nexarion.example/api/kacheln'), env({ OUTFIT_HEIKE: '0' }), new Date(), nein, ja);
+  assert.deepEqual(besitzer, ['Heike', 'David']);
 });
